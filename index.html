@@ -32,8 +32,8 @@ a{color:var(--gold);font-weight:700}
   <button id="find" disabled>Best clips dhundo</button>
   <label for="clip">Clip</label>
   <select id="clip" disabled></select>
-  <label for="mode">Framing</label>
-  <select id="mode"><option value="fit">Poora video, blur background</option><option value="fill">Full screen crop</option></select>
+  <label for="zoom">Video bada karo (0 = poora video, 100 = full screen)</label>
+  <input type="range" id="zoom" min="0" max="100" value="35">
   <label for="pos">Crop position (left se right)</label>
   <input type="range" id="pos" min="0" max="100" value="50">
   <label for="q">Quality</label>
@@ -53,7 +53,7 @@ let file, busy=false, ac, dest, url;
 const say=t=>$('msg').textContent=t;
 
 // settings browser me yaad rehti hain
-for(const id of ['len','mode','pos','q','count']){
+for(const id of ['len','zoom','pos','q','count']){
   try{const s=localStorage.getItem('mr_'+id); if(s!==null)$(id).value=s}catch(e){}
   $(id).addEventListener('change',()=>{try{localStorage.setItem('mr_'+id,$(id).value)}catch(e){} if(!busy){size();draw()}});
 }
@@ -65,11 +65,9 @@ function draw(){
   if(vw){
     const fill=Math.max(W/vw,H/vh), px=$('pos').value/100;
     const put=(s,x)=>g.drawImage(v,(W-vw*s)*x,(H-vh*s)/2,vw*s,vh*s);
-    if($('mode').value==='fill') put(fill,px);
-    else{
-      g.filter=`blur(${W/40}px) brightness(.45)`; put(fill*1.1,.5);
-      g.filter='none'; put(Math.min(W/vw,H/vh),.5);
-    }
+    const fit=Math.min(W/vw,H/vh);
+    g.filter=`blur(${W/40}px) brightness(.45)`; put(fill*1.1,.5);
+    g.filter='none'; put(fit+(fill-fit)*$('zoom').value/100,px);
   }
   const u=W/1080;
   const text=(t,y,s,c)=>{g.font=`800 ${s*u}px system-ui,sans-serif`;g.textAlign='center';g.fillStyle=c;g.fillText(t,W/2,y*u,1000*u)};
@@ -177,6 +175,7 @@ $('all').onclick=async()=>{
   }
   say('Saari '+c.options.length+' reels ban gayi.');
 };
+for(const id of ['zoom','pos'])$(id).addEventListener('input',()=>{if(!busy)draw()});
 size(); draw();
 </script>
 </body>
