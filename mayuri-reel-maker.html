@@ -1,0 +1,183 @@
+<!doctype html>
+<html lang="hi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Mayuri Reel Maker</title>
+<style>
+:root{--bg:#2a0a2e;--panel:#3d1242;--gold:#ffc53d;--pink:#e0246a;--text:#fff6ea}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:16px/1.5 system-ui,sans-serif;padding:20px}
+main{max-width:900px;margin:auto;display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:24px}
+h1{grid-column:1/-1;margin:0;font-family:Georgia,serif;color:var(--gold)}
+label{display:block;margin:12px 0 4px}
+input,select,button{width:100%;padding:11px;border-radius:8px;border:1px solid #7a3b80;background:var(--panel);color:var(--text);font:inherit}
+button{margin-top:12px;background:var(--pink);border:0;font-weight:700;cursor:pointer}
+button:disabled{opacity:.4;cursor:default}
+canvas{width:100%;max-width:340px;aspect-ratio:9/16;background:#000;border-radius:12px;display:block;margin:auto}
+progress{width:100%;margin-top:12px}
+a{color:var(--gold);font-weight:700}
+</style>
+</head>
+<body>
+<main>
+<h1>Mayuri Reel Maker</h1>
+<section>
+  <label for="file">Video file chuno (YouTube Studio se download ki hui)</label>
+  <input type="file" id="file" accept="video/*">
+  <label for="len">Reel ki length</label>
+  <select id="len"><option value="15">15 sec</option><option value="30" selected>30 sec</option><option value="45">45 sec</option><option value="59">59 sec</option></select>
+  <label for="count">Kitne clips</label>
+  <select id="count"><option>5</option><option>10</option><option>15</option></select>
+  <button id="find" disabled>Best clips dhundo</button>
+  <label for="clip">Clip</label>
+  <select id="clip" disabled></select>
+  <label for="mode">Framing</label>
+  <select id="mode"><option value="fit">Poora video, blur background</option><option value="fill">Full screen crop</option></select>
+  <label for="pos">Crop position (left se right)</label>
+  <input type="range" id="pos" min="0" max="100" value="50">
+  <label for="q">Quality</label>
+  <select id="q"><option value="2160">4K (2160×3840)</option><option value="1080">Full HD (1080×1920), phone ke liye smooth</option></select>
+  <button id="make" disabled>Reel banao aur export karo</button>
+  <button id="all" disabled>Saari clips export karo</button>
+  <progress id="bar" max="1" value="0"></progress>
+  <p id="msg" role="status">Pehle video file chuno.</p>
+  <p id="out"></p>
+</section>
+<section><canvas id="cv" width="1080" height="1920"></canvas></section>
+</main>
+<video id="v" playsinline preload="auto" style="display:none"></video>
+<script>
+const $=id=>document.getElementById(id), v=$('v'), cv=$('cv'), g=cv.getContext('2d');
+let file, busy=false, ac, dest, url;
+const say=t=>$('msg').textContent=t;
+
+// settings browser me yaad rehti hain
+for(const id of ['len','mode','pos','q','count']){
+  try{const s=localStorage.getItem('mr_'+id); if(s!==null)$(id).value=s}catch(e){}
+  $(id).addEventListener('change',()=>{try{localStorage.setItem('mr_'+id,$(id).value)}catch(e){} if(!busy){size();draw()}});
+}
+function size(){const w=+$('q').value; cv.width=w; cv.height=w*16/9}
+
+function draw(){
+  const W=cv.width,H=cv.height,vw=v.videoWidth,vh=v.videoHeight;
+  g.fillStyle='#000'; g.fillRect(0,0,W,H);
+  if(vw){
+    const fill=Math.max(W/vw,H/vh), px=$('pos').value/100;
+    const put=(s,x)=>g.drawImage(v,(W-vw*s)*x,(H-vh*s)/2,vw*s,vh*s);
+    if($('mode').value==='fill') put(fill,px);
+    else{
+      g.filter=`blur(${W/40}px) brightness(.45)`; put(fill*1.1,.5);
+      g.filter='none'; put(Math.min(W/vw,H/vh),.5);
+    }
+  }
+  const u=W/1080;
+  const text=(t,y,s,c)=>{g.font=`800 ${s*u}px system-ui,sans-serif`;g.textAlign='center';g.fillStyle=c;g.fillText(t,W/2,y*u,1000*u)};
+  g.fillStyle='rgba(42,10,46,.85)'; g.fillRect(0,90*u,W,230*u); g.fillRect(0,1470*u,W,270*u);
+  text('Mayuri Dance & Fitness',190,76,'#ffc53d');
+  text('Academy',280,76,'#ffc53d');
+  text('₹500 per month',1580,88,'#fff');
+  text('Call Now: 8582072053',1690,72,'#ffc53d');
+}
+
+$('file').onchange=e=>{
+  file=e.target.files[0]; if(!file)return;
+  URL.revokeObjectURL(v.src); v.src=URL.createObjectURL(file);
+  $('clip').innerHTML=''; $('clip').disabled=$('make').disabled=$('all').disabled=true; $('find').disabled=true;
+  v.onloadeddata=()=>{v.onloadeddata=null; $('find').disabled=false; size(); draw(); say('Ab "Best clips dhundo" dabao.')};
+  v.onerror=()=>say('Ye video browser me nahi khul raha. MP4 (H.264) file chuno.');
+};
+
+const seek=t=>new Promise(r=>{const done=()=>{clearTimeout(k);v.removeEventListener('seeked',done);r()};const k=setTimeout(done,3000);v.addEventListener('seeked',done);v.currentTime=t});
+
+// best part = zyada movement + tez music
+$('find').onclick=async()=>{
+  busy=true; $('find').disabled=$('file').disabled=true;
+  const dur=v.duration, len=Math.min(+$('len').value,dur), step=Math.max(1,dur/240), n=Math.ceil(dur/step);
+  const motion=Array(n).fill(0), loud=Array(n).fill(0);
+  const s=document.createElement('canvas'); s.width=48; s.height=27;
+  const c=s.getContext('2d',{willReadFrequently:true}); let prev;
+  for(let i=0;i<n;i++){
+    await seek(Math.min(i*step,dur-.1));
+    c.drawImage(v,0,0,48,27);
+    const d=c.getImageData(0,0,48,27).data;
+    if(prev){let sum=0;for(let j=0;j<d.length;j+=4)sum+=Math.abs(d[j+1]-prev[j+1]);motion[i]=sum}
+    prev=d; $('bar').value=i/n; say('Video check ho raha hai…');
+  }
+  if(file.size<5e8){
+    try{
+      const a=new AudioContext(), buf=await a.decodeAudioData(await file.arrayBuffer()), ch=buf.getChannelData(0);
+      for(let i=0;i<n;i++){
+        const from=Math.floor(i*step*buf.sampleRate), to=Math.min(ch.length,Math.floor((i+1)*step*buf.sampleRate));
+        let sum=0,k=0; for(let j=from;j<to;j+=50){sum+=ch[j]*ch[j];k++}
+        loud[i]=k?Math.sqrt(sum/k):0;
+      }
+      a.close();
+    }catch(e){}
+  }
+  const mm=Math.max(...motion)||1, lm=Math.max(...loud)||1;
+  const score=motion.map((m,i)=>m/mm+loud[i]/lm);
+  const w=Math.max(1,Math.round(len/step)), list=[];
+  for(let i=0;i<=Math.max(0,n-w);i++){
+    const part=score.slice(i,i+w);
+    list.push({t:Math.min(i*step,dur-len),s:part.reduce((a,b)=>a+b,0)/part.length});
+  }
+  list.sort((a,b)=>b.s-a.s);
+  const top=[]; for(const x of list){if(top.every(y=>Math.abs(x.t-y.t)>=len))top.push(x); if(top.length===+$('count').value)break}
+  const f=t=>Math.floor(t/60)+':'+String(Math.floor(t%60)).padStart(2,'0');
+  $('clip').innerHTML=top.map((x,i)=>`<option value="${x.t}">Clip ${i+1}: ${f(x.t)} se ${f(x.t+len)}</option>`).join('');
+  $('clip').dataset.len=len;
+  await seek(top[0].t); draw(); $('bar').value=1;
+  busy=false; $('file').disabled=$('find').disabled=$('clip').disabled=$('make').disabled=$('all').disabled=false;
+  say(top.length+' clips mili. Ek export karo ya saari.');
+};
+$('clip').onchange=async()=>{await seek(+$('clip').value);draw()};
+$('len').addEventListener('change',()=>{if($('clip').value){$('make').disabled=$('all').disabled=true;say('Length badli hai, clips dobara dhundo.')}});
+
+const exportClip=()=>new Promise(async done=>{
+  const lock=['file','find','make','all','clip','len','q','count'];
+  try{
+    if(!ac){ac=new AudioContext(); dest=ac.createMediaStreamDestination(); ac.createMediaElementSource(v).connect(dest)}
+    await ac.resume();
+    busy=true; lock.forEach(i=>$(i).disabled=true); 
+    size();
+    const start=+$('clip').value, end=start+ +$('clip').dataset.len;
+    await seek(start); draw();
+    const type=['video/mp4;codecs=avc1.640033,mp4a.40.2','video/mp4','video/webm;codecs=vp9,opus','video/webm'].find(t=>MediaRecorder.isTypeSupported(t));
+    const stream=new MediaStream([...cv.captureStream(30).getVideoTracks(),...dest.stream.getAudioTracks()]);
+    const rec=new MediaRecorder(stream,{mimeType:type,videoBitsPerSecond:cv.width>1080?35e6:12e6});
+    const parts=[]; let failed=false;
+    rec.ondataavailable=e=>e.data.size&&parts.push(e.data);
+    rec.onerror=()=>{failed=true};
+    rec.onstop=()=>{
+      v.pause(); busy=false; lock.forEach(i=>$(i).disabled=false);
+      const blob=new Blob(parts,{type});
+      if(failed||!blob.size){say('Export fail hua. Quality me Full HD chuno aur dobara try karo.');done(false);return}
+      const url=URL.createObjectURL(blob), no=$('clip').selectedIndex+1;
+      const a=document.createElement('a');
+      a.href=url; a.download='mayuri-reel-'+no+'.'+(type.includes('mp4')?'mp4':'webm'); a.textContent='Reel '+no+' download karo'; a.style.display='block';
+      $('out').append(a); a.click(); say('Reel ban gayi aur download shuru ho gaya.'); done(true);
+    };
+    await v.play(); rec.start(1000);
+    say('Recording chal rahi hai. Is tab ko khula rakho.');
+    (function loop(){
+      if(rec.state!=='recording')return;
+      draw(); $('bar').value=(v.currentTime-start)/(end-start);
+      if(v.currentTime>=end||v.ended||failed) rec.stop(); else requestAnimationFrame(loop);
+    })();
+  }catch(e){busy=false;lock.forEach(i=>$(i).disabled=false);v.pause();say('Export nahi ho paya: '+e.message+'. Full HD try karo.');done(false)}
+});
+$('make').onclick=()=>{$('out').textContent='';exportClip()};
+$('all').onclick=async()=>{
+  $('out').textContent='';
+  const c=$('clip');
+  for(let i=0;i<c.options.length;i++){
+    c.selectedIndex=i;
+    if(!await exportClip())return;
+  }
+  say('Saari '+c.options.length+' reels ban gayi.');
+};
+size(); draw();
+</script>
+</body>
+</html>
